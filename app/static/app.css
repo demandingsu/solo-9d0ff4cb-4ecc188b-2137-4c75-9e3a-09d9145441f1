@@ -332,6 +332,9 @@ textarea { resize: vertical; line-height: 1.7; }
   .text-sheet { padding: 16px 12px; font-size: 19px; }
   .han-cell { min-width: 1.35em; }
   .han-cell .py { font-size: 10px; }
+  .header-nav { gap: 9px; }
+  .header-nav .btn { padding: 7px 10px; font-size: 13px; }
+  .header-nav a { font-size: 14px; }
   .header-nav .brand-text { display: none; }
   .print-sheet { padding: 22px 18px; }
   .print-text { font-size: 17pt; }
@@ -357,4 +360,140 @@ textarea { resize: vertical; line-height: 1.7; }
   .print-foot { margin-top: 14mm; }
   .print-blocked { box-shadow: none; border: none; padding: 0; }
   a { color: inherit; }
+}
+
+/* ==================== 预习字音推荐工作台 ==================== */
+.nav-prep { position: relative; }
+.nav-prep::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 2px;
+  background: var(--accent); border-radius: 2px; opacity: .55;
+}
+
+.prep-cta {
+  display: flex; align-items: center; justify-content: space-between; gap: 22px;
+  background: linear-gradient(120deg, #f2f6ff 0%, #fffdf7 70%);
+  border-color: #c5d6f7; flex-wrap: wrap;
+}
+.prep-cta-text { flex: 1; min-width: 280px; }
+.prep-cta-text h2 { color: var(--accent-dark); }
+.prep-cta-text p { margin: 6px 0 0; color: #3f4756; }
+.prep-cta-actions { display: flex; flex-direction: column; gap: 10px; align-items: stretch; flex: none; }
+.prep-cta-actions form { width: 100%; }
+.prep-cta-actions form .btn { width: 100%; }
+.btn-lg { padding: 12px 22px; font-size: 15.5px; }
+
+.prep-head { padding: 18px 4px 6px; max-width: 980px; }
+.prep-head h1 { margin: 6px 0 8px; }
+.prep-lead { font-size: 15px; color: #3f4756; max-width: 900px; }
+.prep-lead code, .prep-rules code, .prep-demo-card code, .hint code {
+  background: #eef2ff; color: #312e81; border-radius: 5px; padding: 1px 6px;
+  font-size: .92em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.prep-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.prep-side { position: sticky; top: 14px; }
+.prep-notice { border-color: #f3c2c2; background: #fff8f8; color: #7f1d1d; }
+.prep-blocked { border-color: #f0c4c4; background: #fff8f8; }
+.prep-capacity { border-color: #ecd29a; background: #fffaef; }
+.prep-capacity h2 { color: #92400e; }
+
+.prep-count-badge {
+  font-size: 13.5px; font-weight: 700; color: var(--accent-dark);
+  background: var(--accent-soft); border: 1px solid #c5d6f7; border-radius: 999px;
+  padding: 4px 13px; white-space: nowrap;
+}
+.prep-count-badge strong { font-size: 16px; }
+
+.prep-lesson-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.prep-lesson-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 118px auto;
+  align-items: center; gap: 12px; padding: 11px 10px;
+  border: 1px solid var(--line); border-radius: 11px; margin-bottom: 9px;
+  background: #fffdf8; transition: border-color .12s, background .12s, box-shadow .12s;
+}
+.prep-lesson-row.is-checked { border-color: #b9ccf5; background: #f6f9ff; box-shadow: 0 0 0 1px #d4e2ff inset; }
+.prep-lesson-pick { display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+.prep-lesson-check { width: 18px; height: 18px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.prep-lesson-name { font-weight: 700; font-size: 15.5px; color: var(--ink); }
+.prep-lesson-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.prep-cap-field { margin: 0; display: flex; flex-direction: column; gap: 3px; }
+.prep-cap-field .field-label { margin: 0; font-size: 12px; }
+.prep-cap-input { padding: 6px 8px; text-align: center; font-weight: 700; }
+.prep-open-link { justify-self: end; }
+
+/* 已会清单 chips */
+.known-chips { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.known-chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  border: 1px solid #d7deea; background: #f8faff; border-radius: 999px;
+  padding: 4px 8px 4px 12px; font-size: 14px;
+}
+.known-chip-taught { border-color: #b7e0c6; background: var(--ok-bg); }
+.known-hz { font-size: 19px; font-weight: 800; color: #111827; line-height: 1; }
+.known-py { color: #312e81; font-weight: 600; font-size: 13.5px; }
+.known-chip-taught .known-py { color: #14532d; }
+.known-src { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--ok); background: #fff; border-radius: 5px; padding: 1px 6px; border: 1px solid #b7e0c6; }
+.known-src-manual { color: var(--accent-dark); border-color: #c5d6f7; }
+.known-chip form { margin-left: 2px; }
+.known-chip .btn-tiny { padding: 1px 7px; }
+
+/* 推荐结果 */
+.plan-card { border-top: 3px solid var(--accent); }
+.plan-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 18px; }
+.plan-stat {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  background: #f8faff; border: 1px solid #d7deea; border-radius: 12px; padding: 12px 8px; text-align: center;
+}
+.plan-stat-num { font-size: 28px; font-weight: 800; color: var(--accent-dark); line-height: 1.1; }
+.plan-stat-key { background: var(--accent-soft); border-color: #b9ccf5; }
+.plan-stat-key .plan-stat-num { color: var(--accent); }
+.plan-stat-label { font-size: 12.5px; color: var(--muted); }
+.plan-table-title { margin: 6px 0 8px; font-size: 15.5px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 11px; }
+.prep-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 640px; background: #fff; }
+.prep-table th, .prep-table td { padding: 9px 12px; text-align: center; border-bottom: 1px solid var(--line); }
+.prep-table th { background: #f3f1e8; font-weight: 700; color: #374151; font-size: 12.5px; line-height: 1.4; }
+.prep-table tbody tr:last-child td { border-bottom: none; }
+.prep-table .cell-title { text-align: left; font-weight: 700; min-width: 150px; }
+.prep-table .cell-title a { color: var(--ink); }
+.prep-table .cell-title a:hover { color: var(--accent); }
+.prep-table tr.row-ok { background: #fbfffc; }
+.prep-table tr.row-bad { background: #fff8f8; }
+.remaining-num { font-size: 16px; color: var(--accent-dark); }
+.row-bad .remaining-num { color: var(--danger); }
+
+.taught-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 20px 0 10px; }
+.taught-head h3 { margin: 0; font-size: 16px; }
+.taught-tools { display: flex; gap: 6px; }
+.teach-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.teach-item { border: 1px solid var(--line); border-radius: 12px; background: #fffdf8; padding: 10px 14px; }
+.teach-item-shared { border-color: #ecd29a; background: #fffaef; }
+.teach-label { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; cursor: pointer; margin: 0; }
+.teach-check { width: 19px; height: 19px; flex: none; accent-color: var(--ok); cursor: pointer; }
+.teach-hz { font-size: 26px; font-weight: 800; color: #111827; line-height: 1; min-width: 1.2em; }
+.teach-py { font-size: 16px; font-weight: 700; color: #312e81; min-width: 5.5em; }
+.teach-item-shared .teach-py { color: #92400e; }
+.teach-share-badge { font-size: 11.5px; }
+.teach-lessons { flex-basis: 100%; font-size: 12.5px; color: var(--muted); padding-left: 31px; }
+.teach-lessons a { font-weight: 600; }
+.plan-done { margin-top: 18px; padding: 18px; border: 1px solid #b7e0c6; background: var(--ok-bg); border-radius: 12px; }
+.plan-done p { margin: 10px 0 0; font-size: 14px; color: #14532d; }
+.prep-rules { margin: 0; padding-left: 20px; }
+.prep-rules li { margin-bottom: 8px; font-size: 13.5px; }
+.prep-demo-card .btn { margin-top: 4px; }
+
+@media (max-width: 1080px) {
+  .prep-layout { grid-template-columns: minmax(0, 1fr); }
+  .prep-side { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+  .prep-side .card { margin-bottom: 0; }
+}
+@media (max-width: 640px) {
+  .prep-cta { flex-direction: column; align-items: stretch; }
+  .prep-cta-actions { flex-direction: row; }
+  .prep-cta-actions .btn { flex: 1; }
+  .prep-lesson-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .prep-cap-field { grid-column: 1; }
+  .prep-open-link { grid-column: 2; justify-self: end; }
+  .plan-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .teach-lessons { padding-left: 0; }
 }

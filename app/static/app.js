@@ -425,4 +425,78 @@
       }
     });
   }
+
+  /* ---------------- 预习推荐工作台：最多 6 篇 + 勾选采集 ---------------- */
+  const prepForm = document.getElementById("prep-config-form");
+  if (prepForm) {
+    const maxLessons = Number(prepForm.dataset.maxLessons || 6);
+    const checks = Array.from(prepForm.querySelectorAll(".prep-lesson-check"));
+    const counter = document.getElementById("prep-selected-count");
+
+    function refreshPrepSelection() {
+      const selected = checks.filter((c) => c.checked);
+      if (counter) counter.textContent = String(selected.length);
+      checks.forEach((c) => {
+        const row = c.closest(".prep-lesson-row");
+        if (row) row.classList.toggle("is-checked", c.checked);
+        // 达到上限后禁止再勾未选项（已选的仍可取消）
+        c.disabled = !c.checked && selected.length >= maxLessons;
+      });
+    }
+
+    checks.forEach((c) => {
+      c.addEventListener("change", () => {
+        const selected = checks.filter((x) => x.checked);
+        if (selected.length > maxLessons) {
+          c.checked = false;
+          showInlineError(prepForm, `一次最多选择 ${maxLessons} 篇自读课文，请先取消其他课文。`);
+        }
+        refreshPrepSelection();
+      });
+    });
+
+    const selectPrintable = document.getElementById("prep-select-printable");
+    if (selectPrintable) {
+      selectPrintable.addEventListener("click", () => {
+        checks.forEach((c) => {
+          const row = c.closest(".prep-lesson-row");
+          const badge = row ? row.querySelector(".badge-ok") : null;
+          if (badge && checks.filter((x) => x.checked).length < maxLessons) c.checked = true;
+        });
+        refreshPrepSelection();
+      });
+    }
+    const clearAll = document.getElementById("prep-clear-all");
+    if (clearAll) {
+      clearAll.addEventListener("click", () => {
+        checks.forEach((c) => { c.checked = false; });
+        refreshPrepSelection();
+      });
+    }
+    refreshPrepSelection();
+  }
+
+  const taughtForm = document.getElementById("taught-form");
+  if (taughtForm) {
+    const taughtJson = document.getElementById("taught-json");
+    const taughtChecks = Array.from(taughtForm.querySelectorAll(".teach-check"));
+
+    const syncTaughtJson = () => {
+      if (!taughtJson) return;
+      taughtJson.value = JSON.stringify(
+        taughtChecks
+          .filter((c) => c.checked)
+          .map((c) => ({ ch: c.dataset.ch, pinyin: c.dataset.py }))
+      );
+    };
+    taughtForm.addEventListener("submit", syncTaughtJson);
+    const allBtn = document.getElementById("taught-all");
+    const noneBtn = document.getElementById("taught-none");
+    if (allBtn) allBtn.addEventListener("click", () => {
+      taughtChecks.forEach((c) => { c.checked = true; });
+    });
+    if (noneBtn) noneBtn.addEventListener("click", () => {
+      taughtChecks.forEach((c) => { c.checked = false; });
+    });
+  }
 })();

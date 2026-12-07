@@ -18,6 +18,11 @@
       <span class="badge badge-block badge-lg">⚠ {{ analysis.blockers|length }} 个问题未解决，已暂停打印</span>
     {% endif %}
     <a class="btn btn-primary" href="{{ url_for('main.print_page', text_id=text.id) }}" target="_blank" rel="noopener">打开打印页</a>
+    <form method="post" action="{{ url_for('main.prep_plan') }}" class="inline-form"
+          data-confirm="把本课加入预习推荐（使用工作台当前的选择配置）？">
+      <input type="hidden" name="text_ids" value="{{ text.id }}">
+      <button type="submit" class="btn btn-ghost">加入预习推荐</button>
+    </form>
   </div>
 </div>
 

@@ -196,3 +196,98 @@ def seed_example(db) -> int:
     )
     db.commit()
     return text_id
+
+
+# ---------------------------------------------------------------- 预习推荐演示方案
+
+# 四篇自读课文：刻意安排跨篇共用字音（天/来/了、读/书）与足够的篇内独有字，
+# 每篇只用单字词 + 唯一读音，保证开箱即「校定完成、可推荐」。
+PREP_DEMO_LESSONS: list[dict[str, Any]] = [
+    {
+        "title": "自读一：秋天",
+        "content": "秋天来了，树叶黄了。",
+        "chars": [
+            ("秋", "qiū"), ("天", "tiān"), ("来", "lái"), ("了", "le"),
+            ("树", "shù"), ("叶", "yè"), ("黄", "huáng"),
+        ],
+        "cap": 1,
+        "known": [("秋", "qiū"), ("树", "shù"), ("叶", "yè"), ("黄", "huáng")],
+    },
+    {
+        "title": "自读二：春天",
+        "content": "春天来了，花儿开了。",
+        "chars": [
+            ("春", "chūn"), ("天", "tiān"), ("来", "lái"), ("了", "le"),
+            ("花", "huā"), ("儿", "ér"), ("开", "kāi"),
+        ],
+        "cap": 1,
+        "known": [("春", "chūn"), ("花", "huā"), ("儿", "ér"), ("开", "kāi")],
+    },
+    {
+        "title": "自读三：读书",
+        "content": "我读书，我写字。",
+        "chars": [("我", "wǒ"), ("读", "dú"), ("书", "shū"), ("写", "xiě"), ("字", "zì")],
+        "cap": 1,
+        "known": [("我", "wǒ"), ("写", "xiě"), ("字", "zì")],
+    },
+    {
+        "title": "自读四：天地人",
+        "content": "天大，人要读书。",
+        "chars": [("天", "tiān"), ("大", "dà"), ("人", "rén"), ("要", "yào"),
+                  ("读", "dú"), ("书", "shū")],
+        "cap": 2,
+        "known": [],
+    },
+]
+
+
+def seed_prep_demo(db) -> dict[str, Any]:
+    """创建一套可直接演示预习推荐闭环的 4 篇课文，并写好已会清单与工作台配置。
+
+    返回 {"text_ids": [...], "caps": {id: cap}, "known_added": n}。
+    重复点击会新建一组课文（与「载入示例课」一致），配置指向最新一组。
+    """
+    import json as _json
+
+    text_ids: list[int] = []
+    caps: dict[int, int] = {}
+    known_pairs: list[tuple[str, str]] = []
+    for spec in PREP_DEMO_LESSONS:
+        cur = db.execute(
+            "INSERT INTO texts (title, content) VALUES (?, ?)",
+            (spec["title"], spec["content"]),
+        )
+        text_id = cur.lastrowid
+        text_ids.append(text_id)
+        caps[text_id] = int(spec["cap"])
+        for ch, py in spec["chars"]:
+            wc = db.execute(
+                "INSERT INTO words (text_id, word) VALUES (?, ?)", (text_id, ch)
+            )
+            db.execute(
+                "INSERT INTO readings (word_id, pinyin_json) VALUES (?, ?)",
+                (wc.lastrowid, _json.dumps([py], ensure_ascii=False)),
+            )
+        for pair in spec["known"]:
+            known_pairs.append(pair)
+
+    for ch, py in known_pairs:
+        db.execute(
+            """INSERT INTO known_pronunciations (hanzi, pinyin, source)
+               VALUES (?, ?, 'manual')
+               ON CONFLICT(hanzi, pinyin) DO UPDATE
+                 SET updated_at=datetime('now','localtime')""",
+            (ch, py),
+        )
+
+    db.execute(
+        """INSERT INTO prep_state (id, text_ids_json, caps_json)
+           VALUES (1, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             text_ids_json=excluded.text_ids_json,
+             caps_json=excluded.caps_json,
+             updated_at=datetime('now','localtime')""",
+        (_json.dumps(text_ids), _json.dumps({str(k): v for k, v in caps.items()})),
+    )
+    db.commit()
+    return {"text_ids": text_ids, "caps": caps, "known_added": len(known_pairs)}

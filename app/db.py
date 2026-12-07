@@ -50,6 +50,31 @@ CREATE TABLE IF NOT EXISTS manual_selections (
 CREATE INDEX IF NOT EXISTS idx_words_text ON words(text_id);
 CREATE INDEX IF NOT EXISTS idx_readings_word ON readings(word_id);
 CREATE INDEX IF NOT EXISTS idx_sel_text ON manual_selections(text_id);
+
+-- 预习推荐：本班「已经会读」的（字, 音）清单。
+-- 老师手填与勾选实际教过的推荐项都按清单上显示的字和音原样入库；
+-- (hanzi, pinyin) 唯一，同字异音是不同行，重复勾选只更新时间戳。
+CREATE TABLE IF NOT EXISTS known_pronunciations (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    hanzi      TEXT NOT NULL,
+    pinyin     TEXT NOT NULL,
+    source     TEXT NOT NULL DEFAULT 'manual',  -- manual=手填；recommend=勾选推荐项
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    UNIQUE(hanzi, pinyin)
+);
+
+-- 预习工作台最近一次配置（单老师工具，单行 id=1）：
+-- 记住所选课文与每篇上限，使「勾选已教 -> 入库 -> 按当前读音重算」的 PRG 闭环
+-- 在刷新/跳转后仍用同一批选择。
+CREATE TABLE IF NOT EXISTS prep_state (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    text_ids_json TEXT NOT NULL DEFAULT '[]',
+    caps_json     TEXT NOT NULL DEFAULT '{}',
+    updated_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_known_pairs ON known_pronunciations(hanzi, pinyin);
 """
 
 

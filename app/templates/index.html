@@ -10,6 +10,23 @@
   </p>
 </section>
 
+<section class="prep-cta card">
+  <div class="prep-cta-text">
+    <h2>跨课文预习字音推荐</h2>
+    <p>
+      选最多 6 篇自读课文，填入本班已会字音、给每篇设陌生上限，系统按各课校定读音
+      <strong>精确求出最少要提前教的字音</strong>：同字同音一篇只算一次，教一次跨所有课文生效，
+      同字异音分开算；勾选实际教过的项即存入 SQLite 已会清单并按当前读音重算。
+    </p>
+  </div>
+  <div class="prep-cta-actions">
+    <a class="btn btn-primary btn-lg" href="{{ url_for('main.prep_page') }}">打开预习推荐工作台</a>
+    <form method="post" action="{{ url_for('main.prep_demo') }}" class="inline-form">
+      <button type="submit" class="btn btn-ghost">一键载入演示方案</button>
+    </form>
+  </div>
+</section>
+
 <section class="grid-two">
   <div class="card">
     <h2>新建课文</h2>
@@ -72,6 +89,7 @@
     <li><strong>人工指定：</strong>在课文中点选片段，指定用哪个词、哪组读音；分析只保留符合全部指定的读法。</li>
     <li><strong>删除保留：</strong>词或读音从词表删除后，原指定锚点和快照保留，提示重选或取消；问题未清零前整篇打印暂停。</li>
     <li><strong>打印：</strong>全部字位拼音唯一时，打印页生成 A4 逐字拼音版式（拼音在汉字上方），可直接打印或另存 PDF。</li>
+    <li><strong>预习推荐：</strong>在「预习推荐」工作台选最多 6 篇已校定课文、填已会字音与每篇陌生上限，得到跨篇共用的最少预教清单；勾选已教项入库后按当前读音重算。</li>
   </ol>
 </section>
 {% endblock %}

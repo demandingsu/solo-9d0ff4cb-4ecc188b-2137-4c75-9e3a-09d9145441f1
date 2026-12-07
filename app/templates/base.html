@@ -16,6 +16,7 @@
     </a>
     <nav class="header-nav">
       <a href="{{ url_for('main.index') }}">课文列表</a>
+      <a href="{{ url_for('main.prep_page') }}" class="nav-prep">预习推荐</a>
       <form method="post" action="{{ url_for('main.create_example') }}" class="inline-form">
         <button type="submit" class="btn btn-ghost">载入示例课</button>
       </form>
@@ -38,7 +39,7 @@
 
 <footer class="site-footer no-print">
   <div class="container">
-    <span>SQLite 本地保存 · 切词一致即可印 · 问题未解决时暂停整篇打印</span>
+    <span>SQLite 本地保存 · 切词一致即可印 · 问题未解决时暂停整篇打印 · 跨篇最少预教推荐</span>
   </div>
 </footer>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>

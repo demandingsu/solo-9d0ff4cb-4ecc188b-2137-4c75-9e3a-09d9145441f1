@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% block title %}预习字音推荐工作台 · 识字拼音课文{% endblock %}
+{% block content %}
+<div class="prep-head">
+  <a class="back-link" href="{{ url_for('main.index') }}">← 课文列表</a>
+  <h1>预习字音推荐工作台</h1>
+  <p class="prep-lead">
+    选最多 <strong>{{ max_lessons }}</strong> 篇自读课文，填上本班已经会读的字音，再给每篇设一个
+    陌生字音上限；系统按各课<strong>校定读音</strong>精确求出最少要提前教哪些 (字, 音)。
+    同字同音在一篇只算一次，<strong>教一次对所有课文生效</strong>，同字异音分开算；
+    合计支持最多 <strong>{{ max_kinds }}</strong> 种陌生字音。
+  </p>
+</div>
+
+{% if view_error %}
+<section class="card flash-error prep-notice" role="alert">
+  <h2>配置无法计算</h2>
+  <p>{{ view_error }}</p>
+</section>
+{% endif %}
+
+{% if blocked_lessons %}
+<section class="card blocker-panel prep-blocked" id="plan-result" aria-live="polite">
+  <h2>⚠ 所选课文还有校音问题，推荐已暂停</h2>
+  <p class="blocked-lead">
+    以下课文的读音尚未全部校定（覆盖缺口 / 读音分歧 / 失效指定等）。请先到课文工作台处理，
+    再回到本页重新生成；<strong>已经记下的已会字音保存在 SQLite，全部照留</strong>。
+  </p>
+  <ul class="blocker-list">
+    {% for b in blocked_lessons %}
+    <li class="blocker blocker-conflict">
+      <span class="blocker-icon">校音问题</span>
+      <span class="blocker-msg">
+        <strong>《{{ b.title }}》</strong>（{{ b.blocker_count }} 个问题）：
+        {{ b.reasons[0] if b.reasons else '仍有字位读音未校定' }}
+      </span>
+      <a class="btn btn-small" href="{{ url_for('main.lesson_page', text_id=b.id) }}">去处理</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if capacity %}
+<section class="card prep-capacity" id="plan-result" aria-live="polite">
+  <h2>陌生字音合计超过 {{ capacity.limit }} 种上限</h2>
+  <p>
+    当前所选课文合计有 <strong>{{ capacity.unfamiliar_count }}</strong> 种陌生 (字, 音)，
+    超过本工作台支持的 {{ capacity.limit }} 种。请先在「本班已经会读的字音」中补填已会项、
+    勾选保存实际教过的字音，或减少所选课文后重新生成。
+  </p>
+</section>
+{% endif %}
+
+<div class="prep-layout">
+  <div class="prep-main">
+    <form method="post" action="{{ url_for('main.prep_plan') }}" id="prep-config-form" data-max-lessons="{{ max_lessons }}">
+      <section class="card">
+        <div class="card-head">
+          <h2>1. 选择自读课文 · 每篇设陌生上限</h2>
+          <span class="prep-count-badge">已选 <strong id="prep-selected-count">{{ selected_ids|length }}</strong> / {{ max_lessons }} 篇</span>
+        </div>
+        <p class="hint">
+          最多勾选 {{ max_lessons }} 篇；上限指预教之后，该篇仍允许剩下的陌生 (字,音) 种类数
+          （0–{{ max_cap }}，默认 {{ default_cap }}）。带「校音问题」的课文需先在工作台校定，否则推荐会暂停并指出课名。
+        </p>
+        <ul class="prep-lesson-list">
+          {% for l in lesson_options %}
+          <li class="prep-lesson-row{% if l.id in selected_ids %} is-checked{% endif %}">
+            <label class="prep-lesson-pick">
+              <input type="checkbox" name="text_ids" value="{{ l.id }}" class="prep-lesson-check"
+                     {% if l.id in selected_ids %}checked{% endif %}>
+              <span class="prep-lesson-name">{{ l.title }}</span>
+              <span class="prep-lesson-meta">
+                {{ l.han_count }} 汉字
+                {% if l.printable %}
+                  <span class="badge badge-ok">校定完成</span>
+                {% else %}
+                  <span class="badge badge-block">{{ l.blocker_count }} 个校音问题</span>
+                {% endif %}
+              </span>
+            </label>
+            <label class="prep-cap-field">
+              <span class="field-label">陌生上限</span>
+              <input type="number" name="cap_{{ l.id }}" min="0" max="{{ max_cap }}" step="1"
+                     value="{{ caps_map.get(l.id, default_cap) }}" inputmode="numeric"
+                     class="prep-cap-input" aria-label="《{{ l.title }}》陌生字音上限">
+            </label>
+            <a class="btn btn-tiny btn-ghost prep-open-link" href="{{ url_for('main.lesson_page', text_id=l.id) }}" target="_blank" rel="noopener">打开课文</a>
+          </li>
+          {% else %}
+          <li class="empty">还没有课文。先在<a href="{{ url_for('main.index') }}">首页</a>创建课文、录词表并完成校音，或点右侧「载入预习演示方案」。</li>
+          {% endfor %}
+        </ul>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">算出最少预教清单</button>
+          <button type="button" class="btn btn-ghost btn-small" id="prep-select-printable">全选校定完成的课</button>
+          <button type="button" class="btn btn-ghost btn-small" id="prep-clear-all">清空勾选</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. 填本班已经会读的字音</h2>
+        <p class="hint">
+          每行一个「字 读音」，例如 <code>长 zhǎng</code>、<code>天,tiān</code>、<code>了=le</code>；
+          拼音按课文里校定的原样填写（声调符号或数字调号都可），字符串精确匹配。
+          同字异音要分行各填一项。填写后随「生成清单」一起存入已会清单并参与计算。
+        </p>
+        <label class="field">
+          <span class="field-label">本班已会字音（批量，每行一项）</span>
+          <textarea name="known_text" rows="5" autocomplete="off"
+                    placeholder="秋 qiū&#10;天 tiān&#10;长 zhǎng&#10;长 cháng"></textarea>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">生成最少预教清单</button>
+          <button type="submit" class="btn btn-ghost" formaction="{{ url_for('main.prep_known_add') }}">只保存已会字音</button>
+        </div>
+      </section>
+    </form>
+
+    <section class="card" id="known-list">
+      <div class="card-head">
+        <h2>本班已会清单（{{ known_rows|length }}）</h2>
+        <span class="muted">SQLite 持久化 · 按清单显示的字和音精确匹配 · 容器重建不丢</span>
+      </div>
+      {% if known_rows %}
+      <ul class="known-chips">
+        {% for k in known_rows %}
+        <li class="known-chip{% if k.source == 'recommend' %} known-chip-taught{% endif %}">
+          <span class="known-hz">{{ k.hanzi }}</span>
+          <span class="known-py">{{ k.pinyin }}</span>
+          {% if k.source == 'recommend' %}<em class="known-src">勾选已教</em>{% else %}<em class="known-src known-src-manual">手填</em>{% endif %}
+          <form method="post" action="{{ url_for('main.prep_known_delete', kid=k.id) }}" class="inline-form"
+                data-confirm="从已会清单删除「{{ k.hanzi }} {{ k.pinyin }}」？下次重算会把它重新视为陌生字音。">
+            <button type="submit" class="btn btn-tiny btn-danger">删</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="empty">
+        已会清单还是空的：可在上方批量填写并保存；生成推荐后，在清单里勾选实际教过的项，
+        也会按显示的字和音自动存入这里。
+      </p>
+      {% endif %}
+    </section>
+
+    <section class="card plan-card" id="plan-result">
+      <h2>3. 最少要提前教哪些字音</h2>
+
+      {% if plan %}
+      <div class="plan-stats">
+        <div class="plan-stat"><span class="plan-stat-num">{{ plan.lesson_count }}</span><span class="plan-stat-label">篇课文</span></div>
+        <div class="plan-stat"><span class="plan-stat-num">{{ plan.unfamiliar_total }}</span><span class="plan-stat-label">种陌生字音（合计）</span></div>
+        <div class="plan-stat plan-stat-key"><span class="plan-stat-num">{{ plan.teach_count }}</span><span class="plan-stat-label">个最少预教</span></div>
+        <div class="plan-stat"><span class="plan-stat-num">{{ plan.known_count }}</span><span class="plan-stat-label">个已会（参与排除）</span></div>
+      </div>
+
+      <h3 class="plan-table-title">每篇上限核对（预教后）</h3>
+      <div class="table-wrap">
+        <table class="prep-table">
+          <thead>
+            <tr>
+              <th>课文</th><th>校定字音<br>种类</th><th>当前<br>陌生</th><th>上限</th>
+              <th>本清单<br>覆盖</th><th>预教后<br>剩余</th><th>核对</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for v in plan.lessons %}
+            <tr class="{{ 'row-ok' if v.cap_met else 'row-bad' }}">
+              <td class="cell-title"><a href="{{ url_for('main.lesson_page', text_id=v.id) }}" target="_blank" rel="noopener">{{ v.title }}</a></td>
+              <td>{{ v.pair_count }}</td>
+              <td>{{ v.unfamiliar_count }}</td>
+              <td><strong>{{ v.cap }}</strong></td>
+              <td>{{ v.taught_in_plan }}</td>
+              <td><strong class="remaining-num">{{ v.remaining_after }}</strong></td>
+              <td>
+                {% if v.cap_met %}<span class="badge badge-ok">不超上限 ✓</span>
+                {% else %}<span class="badge badge-block">仍超 {{ v.remaining_after - v.cap }}</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">
+        「本清单覆盖」是该篇的陌生项中被这份全局清单选中的数量；同一个跨篇条目在每篇各计一次覆盖、
+        但老师只教一遍。求解为精确最优（记忆化 DP 全约束求解，非贪心），等优解取按字、音排序最稳定的一组。
+      </p>
+
+      {% if plan.teach_items %}
+      <form method="post" action="{{ url_for('main.prep_taught_save') }}" id="taught-form">
+        <input type="hidden" name="taught_json" id="taught-json" value="">
+        <div class="taught-head">
+          <h3>预教清单 · 勾选本班实际教过的项（默认全选）</h3>
+          <span class="taught-tools">
+            <button type="button" class="btn btn-tiny btn-ghost" id="taught-all">全选</button>
+            <button type="button" class="btn btn-tiny btn-ghost" id="taught-none">全不选</button>
+          </span>
+        </div>
+        <ul class="teach-list">
+          {% for it in plan.teach_items %}
+          <li class="teach-item{% if it.shared %} teach-item-shared{% endif %}">
+            <label class="teach-label">
+              <input type="checkbox" name="taught" value="{{ it.key }}" class="teach-check" checked
+                     data-ch="{{ it.ch }}" data-py="{{ it.pinyin }}">
+              <span class="teach-hz">{{ it.ch }}</span>
+              <span class="teach-py">{{ it.pinyin }}</span>
+              {% if it.shared %}<span class="badge badge-warn teach-share-badge">跨 {{ it.lesson_tags|length }} 篇共用 · 教一次生效</span>{% endif %}
+              <span class="teach-lessons">
+                用于：
+                {% for t in it.lesson_tags %}<a href="{{ url_for('main.lesson_page', text_id=t.id) }}" target="_blank" rel="noopener">{{ t.title }}</a>{{ '、' if not loop.last else '' }}{% endfor %}
+              </span>
+            </label>
+          </li>
+          {% endfor %}
+        </ul>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">保存勾选的已教字音，并用各篇当前读音重算</button>
+          <span class="hint">按清单上显示的「字 + 音」写入 SQLite 已会清单；保存后立即重新求解，得到下一轮最少清单。</span>
+        </div>
+      </form>
+      {% else %}
+      <div class="plan-done">
+        <span class="badge badge-ok badge-lg">✓ 按当前已会清单与各篇上限，无需再提前教</span>
+        <p>每篇预教后剩余的陌生字音都已不超过上限。若你刚保存了实际教过的项，这就是重算结果；
+           之后在课文工作台修改读音、补词或调整人工指定，回到本页（或重新生成）都会用<strong>各篇当前的读音</strong>重算。</p>
+      </div>
+      {% endif %}
+      {% elif blocked_lessons or capacity or view_error %}
+      <div class="empty">
+        <p>推荐已暂停：请先处理上方列出的校音问题 / 容量提示 / 配置问题，再点「算出最少预教清单」。</p>
+      </div>
+      {% else %}
+      <div class="empty">
+        <p>还没有推荐清单：勾选最多 {{ max_lessons }} 篇课文、设好每篇上限（可先填已会字音），然后点「算出最少预教清单」。</p>
+        <p class="hint">
+          例如可点右侧「载入预习演示方案」，立即看到 4 篇课文、跨篇共用字音的完整闭环。
+        </p>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="prep-side">
+    <section class="card prep-demo-card">
+      <h2>从工作台演示</h2>
+      <p class="hint">
+        一键载入预置方案：4 篇自读课文（《秋天》《春天》《读书》《天地人》），
+        含 <strong>天 tiān 跨 3 篇</strong>、<strong>了 le / 书 shū 跨 2 篇</strong> 的共用场景与示例已会字音。
+      </p>
+      <form method="post" action="{{ url_for('main.prep_demo') }}">
+        <button type="submit" class="btn btn-primary" style="width:100%">载入预习演示方案</button>
+      </form>
+      <p class="hint">服务启动后也可运行 <code>python3 scripts/demo_prep.py</code> 自动走一遍「生成 → 勾选保存 → 重算」。</p>
+    </section>
+
+    <section class="card">
+      <h2>规则与边界</h2>
+      <ul class="rules prep-rules">
+        <li>最多选 {{ max_lessons }} 篇；合计陌生 (字,音) 最多 {{ max_kinds }} 种，超出会提示先补已会或减课。</li>
+        <li>一篇内同字同音只算一次；同一 (字,音) 教一次，对所有选中课文同时生效。</li>
+        <li>同字异音分开算：<code>长 cháng</code> 与 <code>长 zhǎng</code> 是两个独立条目。</li>
+        <li>读音以课文工作台<strong>校定</strong>结果为准；有缺口、分歧或失效指定时暂停推荐并指出课名。</li>
+        <li>已会清单与本次选择保存在 SQLite；勾选保存后按当前读音重算，改音后结果随之更新。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>去校定课文</h2>
+      <p class="hint">推荐只使用「所有完整读法拼音一致」的校定读音。课文有问题时：</p>
+      <a class="btn btn-ghost" href="{{ url_for('main.index') }}" style="width:100%">打开课文列表 / 工作台</a>
+    </section>
+  </aside>
+</div>
+{% endblock %}

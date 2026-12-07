@@ -12,6 +12,9 @@
   T7 校验：读音字数不符 / 重叠指定 / 词与片段不一致 -> 400
   T8 原生表单路径（建课、JSON 隐藏域加词、表单选指定）与页面渲染
   T9 首页、健康检查、404、打印阻断页/打印页内容
+  T10 预习字音推荐：精确最少解（对拍暴力枚举）、跨篇共用、同字异音分开、
+      篇内去重、已会清单入 SQLite、勾选保存后重算、改音后重算、
+      校音问题暂停并指出课名且已记字音照留、6 篇/36 种边界、表单闭环、演示方案
 
 运行：
   PYTHONPATH=/workspace:<flask-site> python3 tests/selftest.py
@@ -19,8 +22,10 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
+import random
 import sqlite3
 import sys
 import tempfile
@@ -34,6 +39,14 @@ if os.path.isdir(_VENDOR) and _VENDOR not in sys.path:
 
 from app import create_app  # noqa: E402
 from app.engine import analyze  # noqa: E402
+from app.prep import (  # noqa: E402
+    MAX_UNFAMILIAR_KINDS,
+    PrepError,
+    PrepLessonInput,
+    build_prep_plan,
+    parse_known_text,
+    solve_min_teach,
+)
 
 PASS = 0
 FAIL = 0
@@ -398,6 +411,397 @@ def main() -> int:
     # 示例课走表单按钮也能创建
     resp = form_post("/texts/example", {})
     check("表单载入示例课 302", resp.status_code == 302 and "/texts/" in resp.headers["Location"])
+
+    # ------------------------------------------------------------ T10
+    section("T10 预习字音推荐：精确最少解 / 跨篇共用 / 异音分开 / 入库重算")
+
+    # T10a 纯求解器：随机小例与暴力枚举对拍（最优大小 + 字典序最小等优解）
+    def brute_optimal(memberships, needs, keys):
+        n = len(memberships)
+        m = len(needs)
+        for r in range(n + 1):
+            cands = []
+            for comb in itertools.combinations(range(n), r):
+                cnt = [0] * m
+                for i in comb:
+                    for l in memberships[i]:
+                        cnt[l] += 1
+                if all(cnt[l] >= needs[l] for l in range(m)):
+                    cands.append(tuple(comb))
+            if cands:
+                return min(cands, key=lambda c: [keys[i] for i in c])
+        return None
+
+    rng = random.Random(20261207)
+    for case in range(120):
+        n = rng.randint(0, 9)
+        m = rng.randint(1, 4)
+        mem = []
+        for _ in range(n):
+            ms = tuple(l for l in range(m) if rng.random() < 0.45)
+            if not ms and rng.random() < 0.5:
+                ms = (rng.randrange(m),)
+            mem.append(ms)
+        avail = [0] * m
+        for ms in mem:
+            for l in ms:
+                avail[l] += 1
+        needs = [rng.randint(0, avail[l]) for l in range(m)]
+        keys = sorted(f"字{i}|y{i}" for i in range(n))
+        got = solve_min_teach(mem, needs)
+        want = brute_optimal(mem, needs, keys)
+        if want is None:
+            check(f"求解器对拍 case{case} 不可行返回 None", got is None)
+        else:
+            check(f"求解器对拍 case{case} 最优且字典序最小",
+                  got is not None and tuple(got) == want,
+                  f"mem={mem} needs={needs} got={got} want={want}")
+
+    # T10b 已会文本解析：多种分隔符、去重、注释、汉字充当拼音报错
+    pairs, errs = parse_known_text(
+        "# 注释行\n长 zhǎng\n天,tiān\n了=le\n山，shān\n水；shuǐ\n长zhǎng\n\n"
+    )
+    check("已会文本多格式解析并去重",
+          pairs == [("长", "zhǎng"), ("天", "tiān"), ("了", "le"),
+                    ("山", "shān"), ("水", "shuǐ")], str(pairs) + str(errs))
+    pairs_bad, errs_bad = parse_known_text("坏行\n")
+    check("两个汉字漏分隔 -> 格式错误", pairs_bad == [] and len(errs_bad) == 1
+          and "汉字" in errs_bad[0], str((pairs_bad, errs_bad)))
+
+    # T10c 工作台页面与空状态
+    prep_page = client.get("/prep")
+    ph = prep_page.get_data(as_text=True)
+    check("预习工作台 GET 200", prep_page.status_code == 200)
+    check("工作台含标题/选择表单/已会文本域/演示入口",
+          "预习字音推荐工作台" in ph and 'name="text_ids"' in ph
+          and 'name="known_text"' in ph and 'action="/prep/demo"' in ph
+          and "最多勾选" in ph, ph[:200])
+    check("导航栏有预习推荐入口", 'href="/prep"' in ph and "预习推荐" in ph)
+
+    # 跨篇共用链：A=明天{明,天} B=天上{天,上} C=上山{上,山}
+    resp, body = jpost("/texts/create", {"title": "预习链A 明天", "content": "明天"})
+    la = body["id"]
+    add_word(la, "明", [["míng"]])
+    add_word(la, "天", [["tiān"]])
+    resp, body = jpost("/texts/create", {"title": "预习链B 天上", "content": "天上"})
+    lb = body["id"]
+    add_word(lb, "天", [["tiān"]])
+    w_shang_b = add_word(lb, "上", [["shàng"]])
+    resp, body = jpost("/texts/create", {"title": "预习链C 上山", "content": "上山"})
+    lc = body["id"]
+    add_word(lc, "上", [["shàng"]])
+    add_word(lc, "山", [["shān"]])
+    check("三篇链状课文均校定可推荐",
+          all(analysis(t)["printable"] for t in (la, lb, lc)))
+
+    resp, plan_body = jpost("/prep/plan", {
+        "text_ids": [la, lb, lc],
+        "caps": {str(la): 1, str(lb): 0, str(lc): 1},
+    })
+    plan = plan_body.get("plan") if plan_body else None
+    check("跨篇链推荐 200", resp.status_code == 200 and plan is not None, str(plan_body))
+    if plan:
+        check("跨篇链合并去重后合计 4 种陌生字音（天/上跨篇共用）",
+              plan["unfamiliar_total"] == 4, str(plan["unfamiliar_total"]))
+        check("三篇各自陌生数之和为 6（跨篇重复在合计中只算一次）",
+              sum(v["unfamiliar_count"] for v in plan["lessons"]) == 6,
+              str([v["unfamiliar_count"] for v in plan["lessons"]]))
+        check("最少预教数 = 2（天/上跨篇共用）", plan["teach_count"] == 2, str(plan["teach_count"]))
+        check("清单键为字典序最小的 [上|shàng, 天|tiān]",
+              plan["teach_keys"] == ["上|shàng", "天|tiān"], str(plan["teach_keys"]))
+        key_items = {it["key"]: it for it in plan["items"]}
+        check("天 tiān 同时覆盖 A/B 两篇",
+              key_items["天|tiān"]["lessons"] == [la, lb] and key_items["天|tiān"]["shared"],
+              str(key_items["天|tiān"]))
+        check("上 shàng 同时覆盖 B/C 两篇",
+              key_items["上|shàng"]["lessons"] == [lb, lc] and key_items["上|shàng"]["shared"],
+              str(key_items["上|shàng"]))
+        lv = {v["id"]: v for v in plan["lessons"]}
+        check("B 篇上限 0 -> 预教后剩余 0", lv[lb]["remaining_after"] == 0 and lv[lb]["cap_met"])
+        check("A 篇预教后剩「明」1 个 <= 上限 1", lv[la]["remaining_after"] == 1 and lv[la]["cap_met"])
+        check("C 篇预教后剩「山」1 个 <= 上限 1", lv[lc]["remaining_after"] == 1 and lv[lc]["cap_met"])
+        check("所有篇均满足上限", plan["all_caps_met"] is True)
+    state_api = client.get("/api/prep").get_json()
+    check("配置已持久化（供勾选保存后重算）",
+          state_api["config"] is not None and state_api["config"]["text_ids"] == [la, lb, lc],
+          str(state_api.get("config")))
+    ph_chain = client.get("/prep").get_data(as_text=True)
+    check("推荐页渲染勾选项与跨篇徽章",
+          'name="taught"' in ph_chain and 'value="上|shàng"' in ph_chain
+          and "跨 2 篇共用" in ph_chain and "每篇上限核对" in ph_chain)
+    lp_a = client.get(f"/texts/{la}").get_data(as_text=True)
+    check("课文工作台有「加入预习推荐」表单",
+          'action="/prep/plan"' in lp_a and "加入预习推荐" in lp_a)
+
+    # T10d 同字异音分开算 + 篇内同字同音去重：「长，长，长」三次出现，
+    # 两处 zhǎng 一处 cháng，用三条相邻（不重叠、跨标点段）指定校定。
+    resp, body = jpost("/texts/create", {"title": "异音课 长长长", "content": "长，长，长"})
+    ld = body["id"]
+    cw_d = add_word(ld, "长", [["cháng"], ["zhǎng"]])
+    wid_chang_d = cw_d["word_id"]
+    rid_chang_d, rid_zhang_d = cw_d["reading_ids"]
+    r_dup, _ = jpost(f"/texts/{ld}/words", {"word": "长", "readings": [["cháng"]]})
+    check("同面词不可重复添加", r_dup.status_code == 400)
+    for hs, he, rid in [(0, 1, rid_zhang_d), (1, 2, rid_chang_d), (2, 3, rid_zhang_d)]:
+        rr, bb = jpost(f"/texts/{ld}/selections",
+                       {"han_start": hs, "han_end": he, "word_id": wid_chang_d, "reading_id": rid})
+        check(f"异音课指定字位 [{hs},{he}) 成功", rr.status_code == 200 and bb.get("ok"), str(bb))
+    ad = analysis(ld)
+    check("三处「长」经三条指定后整篇可打印", ad["printable"] is True, str(ad["blockers"]))
+    seq = []
+    for run in ad["runs"]:
+        seq.extend(p["pinyin"] for p in run["positions"])
+    check("按段收集的字位读音序列为 zhǎng cháng zhǎng", seq == ["zhǎng", "cháng", "zhǎng"], str(seq))
+    resp, pb = jpost("/prep/plan", {"text_ids": [ld], "caps": {str(ld): 0}})
+    pd = pb.get("plan") if pb else None
+    check("同字异音场景推荐 200", resp.status_code == 200 and pd is not None, str(pb))
+    if pd:
+        check("篇内去重后只有 2 种 (长,音)（zhǎng 两次算一次）",
+              pd["unfamiliar_total"] == 2 and pd["lessons"][0]["pair_count"] == 2,
+              str(pd["unfamiliar_total"]))
+        check("同字异音拆成两个独立条目且都要教（上限 0）",
+              pd["teach_count"] == 2
+              and set(pd["teach_keys"]) == {"长|cháng", "长|zhǎng"},
+              str(pd["teach_keys"]))
+
+    # T10e 手填已会字音 -> SQLite；重算时这些条目被排除
+    resp, body = jpost("/prep/known", {"known_text": "明 míng\n山 shān\n"})
+    check("批量保存已会字音 200", resp.status_code == 200 and len(body.get("saved", [])) == 2, str(body))
+    dbconn = sqlite3.connect(db_path)
+    dbconn.row_factory = sqlite3.Row
+    rows_known = {
+        (r["hanzi"], r["pinyin"]): r["source"]
+        for r in dbconn.execute("SELECT hanzi,pinyin,source FROM known_pronunciations")
+    }
+    check("已会清单按显示的字和音入库（明 míng / 山 shān，manual）",
+          rows_known.get(("明", "míng")) == "manual" and rows_known.get(("山", "shān")) == "manual",
+          str(rows_known))
+    dbconn.close()
+
+    resp, pb = jpost("/prep/plan", {
+        "text_ids": [la, lb, lc],
+        "caps": {str(la): 1, str(lb): 0, str(lc): 1},
+    })
+    plan_e = pb.get("plan")
+    check("填入已会后重算：合计陌生降到 2（天/上）",
+          plan_e and plan_e["unfamiliar_total"] == 2, str(plan_e and plan_e["unfamiliar_total"]))
+    check("B 篇上限 0 仍强制教 天/上 两个",
+          plan_e and plan_e["teach_keys"] == ["上|shàng", "天|tiān"],
+          str(plan_e and plan_e["teach_keys"]))
+
+    # T10f 勾选实际教过的项 -> recommend 入库 -> 重算为空
+    resp, body = jpost("/prep/taught", {"items": [
+        {"hanzi": "上", "pinyin": "shàng"}, {"ch": "天", "pinyin": "tiān"}]})
+    check("勾选保存已教项 200", resp.status_code == 200 and body.get("ok"), str(body))
+    plan_f = body.get("plan")
+    check("保存后按当前读音重算 -> 无需再教（0 项）",
+          plan_f is not None and plan_f["teach_count"] == 0 and plan_f["all_caps_met"],
+          str(plan_f and plan_f["teach_count"]))
+    dbconn = sqlite3.connect(db_path)
+    dbconn.row_factory = sqlite3.Row
+    src_map = {
+        (r["hanzi"], r["pinyin"]): r["source"]
+        for r in dbconn.execute("SELECT hanzi,pinyin,source FROM known_pronunciations")
+    }
+    check("勾选项以 source=recommend 存入且键与清单显示一致",
+          src_map.get(("上", "shàng")) == "recommend" and src_map.get(("天", "tiān")) == "recommend",
+          str(src_map))
+    dbconn.close()
+    ph_done = client.get("/prep").get_data(as_text=True)
+    check("重算为空时页面显示无需预教", "无需再提前教" in ph_done and 'name="taught"' not in ph_done)
+
+    # T10g 改音后重算：把 B 课「上」的读音 shàng 改为 shǎng（删旧组+加新组）。
+    # C 课是独立词表，其「上」仍是 shàng 且已会；已记下的 shàng 行必须照留。
+    dbconn = sqlite3.connect(db_path)
+    dbconn.row_factory = sqlite3.Row
+    wid_shang_b = dbconn.execute(
+        "SELECT id FROM words WHERE text_id=? AND word='上'", (lb,)).fetchone()["id"]
+    rid_shang_b = dbconn.execute(
+        "SELECT id FROM readings WHERE word_id=? ORDER BY id LIMIT 1", (wid_shang_b,)).fetchone()["id"]
+    dbconn.close()
+    resp = client.post(f"/readings/{rid_shang_b}/delete", json={})
+    check("删除 B 课「上」旧读音组", resp.status_code == 200)
+    resp, body = jpost(f"/words/{wid_shang_b}/readings", {"pinyin": ["shǎng"]})
+    check("为 B 课「上」添加新读音 shǎng", resp.status_code == 200 and body.get("ok"), str(body))
+    seq_b = [p["pinyin"] for p in analysis(lb)["runs"][0]["positions"]]
+    check("B 课当前校定读音变为 tiān / shǎng 且仍可打印",
+          seq_b == ["tiān", "shǎng"] and analysis(lb)["printable"], str(seq_b))
+    state_now = client.get("/api/prep").get_json()
+    plan_g = state_now.get("plan")
+    check("改音后 GET /api/prep 用各篇当前读音重算",
+          state_now["ok"] and plan_g is not None and plan_g["teach_count"] == 1,
+          str(state_now.get("code")))
+    if plan_g:
+        check("新清单只含改音后的「上|shǎng」（旧 shàng 不再匹配）",
+              plan_g["teach_keys"] == ["上|shǎng"]
+              and plan_g["teach_items"][0]["lessons"] == [lb],
+              str(plan_g["teach_keys"]))
+    dbconn = sqlite3.connect(db_path)
+    dbconn.row_factory = sqlite3.Row
+    old_row = dbconn.execute(
+        "SELECT source FROM known_pronunciations WHERE hanzi='上' AND pinyin='shàng'"
+    ).fetchone()
+    n_known_before = dbconn.execute("SELECT COUNT(*) FROM known_pronunciations").fetchone()[0]
+    dbconn.close()
+    check("改音后旧的已记字音「上 shàng」仍照留", old_row is not None and old_row["source"] == "recommend")
+    resp, body = jpost("/prep/taught", {"items": [{"ch": "上", "pinyin": "shǎng"}]})
+    check("勾选新读音 shǎng 保存成功", resp.status_code == 200 and body.get("ok"), str(body))
+    check("保存新音后重算 again -> 0 项",
+          body.get("plan") and body["plan"]["teach_count"] == 0, str(body.get("plan")))
+    dbconn = sqlite3.connect(db_path)
+    n_shang_variants = dbconn.execute(
+        "SELECT COUNT(*) FROM known_pronunciations WHERE hanzi='上' AND pinyin IN ('shàng','shǎng')"
+    ).fetchone()[0]
+    n_known_after = dbconn.execute("SELECT COUNT(*) FROM known_pronunciations").fetchone()[0]
+    dbconn.close()
+    check("同字异音在已会清单分两行保存（shàng/shǎng），旧行未被覆盖",
+          n_shang_variants == 2 and n_known_after == n_known_before + 1,
+          f"variants={n_shang_variants} before={n_known_before} after={n_known_after}")
+
+    # T10h 所选课文有校音问题 -> 指出课名并暂停推荐；已记字音照留（JSON + 表单）
+    resp, body = jpost("/texts/create", {"title": "待校课 小猫吃鱼", "content": "小猫吃鱼。"})
+    le = body["id"]
+    add_word(le, "小猫", [["xiǎo", "māo"]])
+    add_word(le, "鱼", [["yú"]])
+    check("待校课存在覆盖缺口（缺「吃」）", analysis(le)["printable"] is False)
+    dbconn = sqlite3.connect(db_path)
+    known_count_before_block = dbconn.execute("SELECT COUNT(*) FROM known_pronunciations").fetchone()[0]
+    dbconn.close()
+    resp, pb = jpost("/prep/plan", {
+        "text_ids": [la, le],
+        "caps": {str(la): 1, str(le): 3},
+    })
+    check("含校音问题的选择 -> 409 calibration_blocked",
+          resp.status_code == 409 and pb.get("code") == "calibration_blocked", str(pb))
+    check("响应指出问题课名《待校课 小猫吃鱼》",
+          bool(pb.get("blocked_lessons")) and pb["blocked_lessons"][0]["id"] == le
+          and "待校课" in pb["blocked_lessons"][0]["title"]
+          and "校音问题" in pb.get("error", ""), str(pb.get("blocked_lessons")))
+    dbconn = sqlite3.connect(db_path)
+    known_count_after_block = dbconn.execute("SELECT COUNT(*) FROM known_pronunciations").fetchone()[0]
+    dbconn.close()
+    check("暂停推荐不删除任何已记字音", known_count_after_block == known_count_before_block,
+          f"{known_count_before_block} -> {known_count_after_block}")
+
+    resp = form_post("/prep/plan", {"text_ids": [str(la), str(le)]})
+    check("表单提交含问题课 -> 302 回工作台", resp.status_code == 302
+          and resp.headers["Location"].endswith("/prep#plan-result"),
+          f"status={resp.status_code} loc={resp.headers.get('Location')}")
+    ph_block = client.get("/prep").get_data(as_text=True)
+    check("GET /prep 持久展示问题课名与暂停面板",
+          "待校课 小猫吃鱼" in ph_block and "推荐已暂停" in ph_block
+          and "已经记下的已会字音保存在 SQLite" in ph_block
+          and 'href="/texts/%d"' % le in ph_block)
+    check("暂停时不渲染预教勾选清单", 'name="taught"' not in ph_block)
+    api_block = client.get("/api/prep")
+    check("/api/prep 对问题配置返回 409 与 blocked_lessons",
+          api_block.status_code == 409 and api_block.get_json()["blocked_lessons"][0]["id"] == le)
+
+    # T10i 数量与输入边界
+    resp, body = jpost("/prep/plan", {"text_ids": [1, 2, 3, 4, 5, 6, 7]})
+    check("选 7 篇 -> 400 too_many_lessons",
+          resp.status_code == 400 and body.get("code") == "too_many_lessons", str(body))
+    resp, body = jpost("/prep/plan", {"text_ids": []})
+    check("不选课文 -> 400 no_selection",
+          resp.status_code == 400 and body.get("code") == "no_selection", str(body))
+    for bad_cap in ["abc", "-1", "40", "36.5"]:
+        resp, body = jpost("/prep/plan", {"text_ids": [la], "caps": {str(la): bad_cap}})
+        check(f"非法上限 {bad_cap!r} -> 400 bad_cap",
+              resp.status_code == 400 and body.get("code") == "bad_cap", str(body))
+    resp, body = jpost("/prep/plan", {"text_ids": [999999]})
+    check("不存在的课文 -> 404 lesson_missing",
+          resp.status_code == 404 and body.get("code") == "lesson_missing", str(body))
+    resp, body = jpost("/prep/taught", {"items": []})
+    check("勾选保存空列表 -> 400", resp.status_code == 400 and not body.get("ok"), str(body))
+
+    # T10j 36 种容量边界（纯引擎 + 纯推荐装配）
+    pool = "一二三四五六七八九十百千万亿甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥乾坤龙凤虎鹿鹤"
+    chars37 = list(dict.fromkeys(pool))[:37]
+    check("容量边界构造出 37 个互不相同汉字", len(chars37) == 37, str(len(chars37)))
+    words37 = [
+        {"id": 1000 + i, "text": ch, "readings": [{"id": 2000 + i, "pinyin": [f"py{i:02d}"]}]}
+        for i, ch in enumerate(chars37)
+    ]
+    a37 = analyze("".join(chars37), words37, [])
+    check("37 字单字词课文可校定", a37["printable"], str(a37["blockers"]))
+    try:
+        build_prep_plan([PrepLessonInput(id=901, title="容量37", cap=0, analysis=a37)], [])
+        check("37 种陌生 -> capacity_exceeded", False, "未抛错")
+    except PrepError as exc:
+        check("37 种陌生 -> capacity_exceeded 且带计数",
+              exc.code == "capacity_exceeded" and exc.payload.get("unfamiliar_count") == 37
+              and exc.payload.get("limit") == MAX_UNFAMILIAR_KINDS, str(exc))
+    chars36 = chars37[:36]
+    words36 = [
+        {"id": 1000 + i, "text": ch, "readings": [{"id": 2000 + i, "pinyin": [f"py{i:02d}"]}]}
+        for i, ch in enumerate(chars36)
+    ]
+    a36 = analyze("".join(chars36), words36, [])
+    plan36 = build_prep_plan([PrepLessonInput(id=902, title="容量36", cap=0, analysis=a36)], [])
+    check("恰好 36 种 -> 正常精确求解且上限 0 时全教 36 项",
+          plan36["unfamiliar_total"] == 36 and plan36["teach_count"] == 36,
+          str(plan36["teach_count"]))
+
+    # T10k 一键演示方案 + 表单勾选闭环。
+    # 演示方案的 5 项清单依赖「全新数据库」（已会清单是班级全局的，前面 T10c–T10g
+    # 已在主库写入 天/上 等；真实 Docker 首启挂载空 data 卷时即全新状态），
+    # 因此这里另起一个临时库的 app/client 验证开箱演示效果。
+    demo_dir = tempfile.mkdtemp(prefix="pinyin-demo-")
+    demo_db = os.path.join(demo_dir, "demo.db")
+    demo_app = create_app({"DATABASE_PATH": demo_db, "TESTING": True})
+    demo_client = demo_app.test_client()
+
+    def djpost(path: str, payload: dict):
+        resp = demo_client.post(path, json=payload)
+        return resp, resp.get_json()
+
+    resp, body = djpost("/prep/demo", {})
+    check("演示方案接口 200 且建 4 篇", resp.status_code == 200 and len(body.get("text_ids", [])) == 4, str(body))
+    demo_plan = body.get("plan")
+    check("全新库演示初始最少清单 = 5（书/了/人/大/天）",
+          demo_plan and demo_plan["teach_count"] == 5
+          and demo_plan["teach_keys"] == ["书|shū", "了|le", "人|rén", "大|dà", "天|tiān"],
+          str(demo_plan and demo_plan["teach_keys"]))
+    check("演示方案每篇上限核对通过",
+          demo_plan and all(v["cap_met"] for v in demo_plan["lessons"]),
+          str(demo_plan and [(v["title"], v["remaining_after"], v["cap"]) for v in demo_plan["lessons"]]))
+    demo_html = demo_client.get("/prep").get_data(as_text=True)
+    teach_boxes = demo_html.count('class="teach-check"')
+    check("演示页含三天跨篇徽章与 5 个默认勾选框",
+          "跨 3 篇共用" in demo_html and teach_boxes == 5
+          and 'value="天|tiān"' in demo_html,
+          f"badge={'跨 3 篇共用' in demo_html} boxes={teach_boxes}")
+    # 无 JS 表单路径：只勾选「书」「了」提交
+    resp = demo_client.post("/prep/taught", data={"taught": ["书|shū", "了|le"]})
+    check("表单勾选保存 302 回推荐锚点", resp.status_code == 302
+          and resp.headers["Location"].endswith("/prep#plan-result"),
+          f"status={resp.status_code} loc={resp.headers.get('Location')}")
+    api_demo = demo_client.get("/api/prep").get_json()
+    check("表单保存后重算 -> 新最少清单 3 项 [人/大/天]",
+          api_demo.get("plan") and api_demo["plan"]["teach_count"] == 3
+          and api_demo["plan"]["teach_keys"] == ["人|rén", "大|dà", "天|tiān"],
+          str(api_demo.get("plan") and api_demo["plan"]["teach_keys"]))
+    demo_conn = sqlite3.connect(demo_db)
+    demo_taught = demo_conn.execute(
+        "SELECT COUNT(*) FROM known_pronunciations WHERE source='recommend'"
+    ).fetchone()[0]
+    demo_conn.close()
+    check("表单勾选的书/了已按显示字和音写入演示库（source=recommend）", demo_taught == 2, str(demo_taught))
+
+    # 主库上验证已会项删除接口与首页入口
+    known_list = client.get("/api/prep").get_json()["known"]
+    ming_row = next((k for k in known_list if k["hanzi"] == "明" and k["pinyin"] == "míng"), None)
+    check("已会清单中能找到 T10e 手填的明 míng", ming_row is not None)
+    if ming_row:
+        resp, body = jpost(f"/prep/known/{ming_row['id']}/delete", {})
+        check("删除已会项 200", resp.status_code == 200 and body.get("ok"), str(body))
+        known_after_del = client.get("/api/prep").get_json()["known"]
+        check("删除后清单不再含明 míng",
+              not any(k["hanzi"] == "明" and k["pinyin"] == "míng" for k in known_after_del))
+    home_html = client.get("/").get_data(as_text=True)
+    check("首页有预习推荐 CTA 与演示入口",
+          'href="/prep"' in home_html and "跨课文预习字音推荐" in home_html
+          and 'action="/prep/demo"' in home_html)
 
     # ------------------------------------------------------------ 汇总
     print("\n" + "=" * 60)
