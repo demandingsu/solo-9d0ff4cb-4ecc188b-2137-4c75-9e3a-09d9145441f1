@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% block title %}{{ text.title }} · 识字拼音课文{% endblock %}
+{% block content %}
+<div class="lesson-head">
+  <div class="lesson-head-text">
+    <a class="back-link" href="{{ url_for('main.index') }}">← 课文列表</a>
+    <h1>{{ text.title }}</h1>
+    <div class="lesson-head-meta">
+      <span>{{ analysis.han_count }} 个汉字 / {{ analysis.run_count }} 段连续汉字</span>
+      <span>{{ words|length }} 个词 / {{ selections|length }} 条人工指定</span>
+      <span>更新于 {{ text.updated_at }}</span>
+    </div>
+  </div>
+  <div class="lesson-head-actions no-print">
+    {% if analysis.printable %}
+      <span class="badge badge-ok badge-lg">✓ 所有完整读法拼音一致，可打印</span>
+    {% else %}
+      <span class="badge badge-block badge-lg">⚠ {{ analysis.blockers|length }} 个问题未解决，已暂停打印</span>
+    {% endif %}
+    <a class="btn btn-primary" href="{{ url_for('main.print_page', text_id=text.id) }}" target="_blank" rel="noopener">打开打印页</a>
+  </div>
+</div>
+
+{% if analysis.blockers %}
+<section class="card blocker-panel no-print" aria-live="polite">
+  <h2>需要处理的问题（打印已暂停）</h2>
+  <ul class="blocker-list">
+    {% for b in analysis.blockers %}
+    <li class="blocker blocker-{{ b.type }}{% if b.kind %} blocker-{{ b.kind }}{% endif %}">
+      <span class="blocker-icon">
+        {% if b.type == 'conflict' %}读音分歧{% elif b.kind in ('word_deleted','reading_deleted','anchor_changed','overlap') %}失效指定{% else %}覆盖缺口{% endif %}
+      </span>
+      <span class="blocker-msg">{{ b.message }}</span>
+      {% if b.start_hi is defined and b.start_hi is not none %}
+        <a class="btn btn-small" href="#han-{{ b.start_hi }}">定位字位</a>
+      {% elif b.han_start is defined and b.han_start is not none %}
+        <a class="btn btn-small" href="#han-{{ b.han_start }}">定位原处</a>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="workbench" data-text-id="{{ text.id }}">
+  <div class="work-main">
+    <section class="card">
+      <div class="card-head">
+        <h2>课文逐字拼音分析</h2>
+        <div class="sheet-toolbar no-print">
+          <button type="button" id="pick-toggle" class="btn btn-primary btn-small" aria-pressed="false">✎ 指定某处用词/读音</button>
+        </div>
+      </div>
+
+      <p class="hint no-print" id="pick-hint">
+        点击按钮进入指定模式后，在课文里依次点选片段的<strong>第一个字和最后一个字</strong>（片段必须在同一段连续汉字内），
+        然后为该片段选择词表中的词和读音组。
+      </p>
+      <div id="pick-bar" class="pick-bar no-print" hidden>
+        <span>已选范围：<strong id="pick-range-text"></strong></span>
+        <button type="button" id="pick-open" class="btn btn-small btn-primary">选择用词和读音</button>
+        <button type="button" id="pick-reset" class="btn btn-small">重新点选</button>
+        <button type="button" id="pick-exit" class="btn btn-small btn-ghost">退出模式</button>
+      </div>
+
+      <div class="text-sheet" id="text-sheet">{% for t in tokens %}{%- if t.kind == 'text' -%}<span class="raw-ch">{{ t.ch }}</span>{%- else -%}<button type="button" class="{{ t.cell_class }}" id="han-{{ t.hi }}" data-hi="{{ t.hi }}" data-run="{{ t.info.run_index if t.info.run_index is defined else -1 }}" data-ch="{{ t.ch }}" title="{{ t.title }}"><span class="py">{{ t.py_text }}</span><span class="hz">{{ t.ch }}</span></button>{%- endif -%}{% endfor %}</div>
+
+      <div class="legend no-print">
+        <span><i class="dot dot-ok"></i>拼音唯一</span>
+        <span><i class="dot dot-conflict"></i>读音分歧字位</span>
+        <span><i class="dot dot-gap"></i>接不全片段</span>
+        <span><i class="dot dot-anchor"></i>有人工指定</span>
+        <span><i class="dot dot-stale"></i>指定已失效（词/读音被删）</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>切词与读法概览</h2>
+      {% for r in analysis.runs %}
+      <div class="run-overview run-status-{{ r.status }}">
+        <div class="run-head">
+          <span class="run-index">第 {{ r.index + 1 }} 段</span>
+          <span class="run-text">「{{ r.text }}」</span>
+          <span class="run-counts">
+            切词方式 {{ r.seg_count if r.seg_count < 100000 else '≥10万' }} 种 ·
+            完整读法 {{ r.reading_count if r.reading_count < 100000 else '≥10万' }} 组
+          </span>
+          <span class="badge badge-{{ 'ok' if r.status == 'ok' else ('block' if r.status != 'disagreement' else 'warn') }}">
+            {{ {'ok':'拼音一致','coverage':'覆盖不全','disagreement':'读音分歧'}[r.status] }}
+          </span>
+        </div>
+        <div class="seg-chips">
+          {% for seg in r.segmentation %}
+          <span class="seg-chip {% if seg.forced %}seg-forced{% endif %}"
+                title="词 ID {{ seg.word_id }} · 读音组 ID {{ seg.reading_id }}">
+            <span class="seg-word">{{ seg.word }}{% if seg.forced %}<em>指定</em>{% endif %}</span>
+            <span class="seg-py">{{ seg.pinyin|join(' ') }}</span>
+          </span>
+          {% endfor %}
+        </div>
+        {% if r.gaps %}
+        <div class="run-gaps">缺口片段：
+          {% for g in r.gaps %}<mark class="gap-mark">「{{ g.text }}」(字位 {{ g.start_hi + 1 }}–{{ g.end_hi }})</mark>{% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="empty">课文里还没有汉字，录入含汉字的内容后这里会显示切词分析。</p>
+      {% endfor %}
+    </section>
+
+    <section class="card">
+      <details>
+        <summary class="details-summary">编辑课文原文 / 标题</summary>
+        <form method="post" action="{{ url_for('main.update_text', text_id=text.id) }}" class="edit-text-form">
+          <label class="field">
+            <span class="field-label">标题</span>
+            <input type="text" name="title" value="{{ text.title }}" maxlength="80">
+          </label>
+          <label class="field">
+            <span class="field-label">课文内容</span>
+            <textarea name="content" rows="8">{{ text.content }}</textarea>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">保存课文</button>
+            <span class="hint">修改后锚点按全局汉字序号重新校验；若文字移位导致原指定对不上，会提示重新选择。</span>
+          </div>
+        </form>
+      </details>
+    </section>
+  </div>
+
+  <aside class="work-side">
+    <section class="card">
+      <h2>录入词表</h2>
+      <form method="post" action="{{ url_for('main.add_word', text_id=text.id) }}" id="word-form">
+        <label class="field">
+          <span class="field-label">词语（纯汉字，1–12 字）</span>
+          <input type="text" id="word-input" name="word" maxlength="12" required autocomplete="off" placeholder="例如：明天">
+        </label>
+        <div class="field">
+          <span class="field-label">逐字读音组（每个汉字一个音节，可填多组）</span>
+          <div id="reading-groups" class="reading-groups"></div>
+          <button type="button" id="add-group-btn" class="btn btn-small btn-ghost">＋ 添加一组读音</button>
+        </div>
+        <input type="hidden" name="readings_json" id="readings-json">
+        <details class="bulk-entry">
+          <summary>批量输入（每行一组，组内空格分隔）</summary>
+          <textarea name="readings_text" rows="3" placeholder="míng tiān&#10;mínɡ tiān"></textarea>
+        </details>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">添加词与读音</button>
+        </div>
+        <p class="hint">词的每个字都必须有对应音节；多组读音会全部参与「所有完整读法是否一致」的检查。</p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>本课词表（{{ words|length }}）</h2>
+      <ul class="word-list">
+        {% for w in words %}
+        <li class="word-card">
+          <div class="word-head">
+            <span class="word-surface">{{ w.text }}</span>
+            <span class="word-meta">{{ w.readings|length }} 组读音</span>
+            <form method="post" action="{{ url_for('main.delete_word', word_id=w.id) }}" class="inline-form"
+                  data-confirm="确定从词表删除「{{ w.text }}」吗？其读音组会一并删除；已选用该词的人工指定会保留在原处并标记失效。">
+              <button type="submit" class="btn btn-small btn-danger">删词</button>
+            </form>
+          </div>
+          <ul class="reading-list">
+            {% for r in w.readings %}
+            <li class="reading-row">
+              <span class="reading-label">第{{ loop.index }}组</span>
+              <span class="reading-pinyin">
+                {% for syl in r.pinyin %}<span class="syllable">{{ syl }}</span>{% endfor %}
+              </span>
+              <form method="post" action="{{ url_for('main.delete_reading', reading_id=r.id) }}" class="inline-form"
+                    data-confirm="删除「{{ w.text }}」的这组读音（{{ r.pinyin|join(' ') }}）？若它被人工指定，原选择会保留并提示重选。">
+                <button type="submit" class="btn btn-tiny btn-danger">删组</button>
+              </form>
+            </li>
+            {% else %}
+            <li class="reading-empty">还没有读音组，该词暂不能参与完整覆盖。</li>
+            {% endfor %}
+          </ul>
+          <form method="post" action="{{ url_for('main.add_reading', word_id=w.id) }}" class="add-reading-form per-char-form">
+            <span class="field-label">为「{{ w.text }}」加一组读音：</span>
+            <span class="per-char-inputs" data-length="{{ w.text|length }}">
+              {% for c in w.text %}
+              <label class="per-char"><span class="per-char-hz">{{ c }}</span>
+                <input type="text" class="per-char-input" maxlength="24" autocomplete="off" placeholder="读音">
+              </label>
+              {% endfor %}
+            </span>
+            <input type="hidden" name="pinyin_text" class="per-char-join">
+            <button type="submit" class="btn btn-small">添加读音组</button>
+          </form>
+        </li>
+        {% else %}
+        <li class="empty">词表还是空的，先在上方添加第一个词。</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>人工指定（{{ selections|length }}）</h2>
+      <ul class="selection-list">
+        {% for s in selections %}
+        <li class="sel-card {% if s.issue_kind %}sel-stale-card{% endif %}">
+          <div class="sel-anchor-line">
+            <span class="sel-fragment">「{{ s.span_text }}」</span>
+            <span class="muted">全局字位 {{ s.han_start + 1 }}–{{ s.han_end }}</span>
+          </div>
+          {% if s.issue_kind == 'word_deleted' %}
+            <p class="sel-problem">⚠ 选用词「{{ s.word_snapshot }}」已删除——选择保留在原处，请重选或取消。</p>
+          {% elif s.issue_kind == 'reading_deleted' %}
+            <p class="sel-problem">⚠ 已选读音（{% if s.reading_snapshot %}{{ s.reading_snapshot|join(' ') }}{% endif %}）已删除——请重选读音或取消。</p>
+          {% elif s.issue_kind == 'anchor_changed' %}
+            <p class="sel-problem">⚠ 锚点与当前课文文字对不上，请重新选择位置或取消。</p>
+          {% elif s.issue_kind == 'overlap' %}
+            <p class="sel-problem">⚠ 与其他指定重叠，请取消或重选。</p>
+          {% else %}
+            <p class="sel-ok">
+              用词「{{ s.word_snapshot }}」
+              {% if s.reading_snapshot %}· 读音 {{ s.reading_snapshot|join(' ') }}{% else %}· 仅固定用词{% endif %}
+            </p>
+          {% endif %}
+          <div class="sel-actions">
+            <button type="button" class="btn btn-small" data-reselect="{{ s.id }}">重选</button>
+            <form method="post" action="{{ url_for('main.delete_selection', selection_id=s.id) }}" class="inline-form"
+                  data-confirm="取消「{{ s.span_text }}」处的人工指定？">
+              <button type="submit" class="btn btn-small btn-ghost">取消指定</button>
+            </form>
+          </div>
+        </li>
+        {% else %}
+        <li class="empty">还没有人工指定。进入「指定模式」点选课文片段即可固定某处的用词和读音。</li>
+        {% endfor %}
+      </ul>
+    </section>
+  </aside>
+</div>
+
+<!-- 指定用词/读音模态框 -->
+<div class="modal-backdrop" id="pick-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pick-modal-title">
+    <h3 id="pick-modal-title">指定该处的用词与读音</h3>
+    <form method="post" id="pick-form">
+      <input type="hidden" name="han_start" id="pick-start">
+      <input type="hidden" name="han_end" id="pick-end">
+      <p class="pick-span-line">片段：<strong id="pick-span-text"></strong></p>
+      <div class="flash flash-error modal-warning" id="pick-warning" hidden></div>
+      <label class="field">
+        <span class="field-label">用词（只列出词表中与该片段同字的词）</span>
+        <select name="word_id" id="pick-word" required></select>
+      </label>
+      <label class="field">
+        <span class="field-label">读音组（可只固定用词，不固定读音）</span>
+        <select name="reading_id" id="pick-reading"></select>
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary" id="pick-submit">保存指定</button>
+        <button type="button" class="btn btn-ghost" id="pick-cancel-modal">取消</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script id="lesson-bootstrap" type="application/json">{{ bootstrap|tojson }}</script>
+{% endblock %}

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.gitattributes
+data/
+*.db
+*.sqlite
+*.sqlite3
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.pydeps/
+.venv/
+venv/
+tests/
+scripts/
+*.md
+.DS_Store

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}课文列表 · 识字拼音课文{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>给识字课文配上能直接打印的逐字拼音</h1>
+  <p class="hero-sub">
+    录入课文与词表，每个词可填多组逐字读音。每段连续汉字须被词表完整覆盖；
+    只要所有完整读法的逐字拼音一致，<strong>切词不同也能印</strong>。
+    还可以在指定字位固定用词和读音；词或读音被删后，原选择会留在原处等你重选或取消。
+  </p>
+</section>
+
+<section class="grid-two">
+  <div class="card">
+    <h2>新建课文</h2>
+    <form method="post" action="{{ url_for('main.create_text') }}" class="lesson-create-form">
+      <label class="field">
+        <span class="field-label">课文标题</span>
+        <input type="text" name="title" maxlength="80" placeholder="例如：第一课 天地人">
+      </label>
+      <label class="field">
+        <span class="field-label">课文内容（标点、空格、换行都会把汉字分段）</span>
+        <textarea name="content" rows="7" required placeholder="明天我们学习汉字。&#10;汉字有拼音，切词可以不同。"></textarea>
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">创建并进入工作台</button>
+        <button type="button" class="btn btn-ghost" data-fill-example>填入示例内容</button>
+      </div>
+      <p class="hint">创建后在工作台录入词表与每组逐字读音，再查看分析和打印。</p>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>我的课文（{{ lessons|length }}）</h2>
+    {% if lessons %}
+    <ul class="lesson-list">
+      {% for l in lessons %}
+      <li class="lesson-item">
+        <div class="lesson-main">
+          <a class="lesson-title" href="{{ url_for('main.lesson_page', text_id=l.id) }}">{{ l.title }}</a>
+          <div class="lesson-meta">
+            <span>{{ l.han_count }} 个汉字 · {{ l.run_count }} 段</span>
+            <span>{{ l.word_count }} 个词 · {{ l.selection_count }} 条指定</span>
+            <span class="muted">更新于 {{ l.updated_at }}</span>
+          </div>
+        </div>
+        <div class="lesson-actions">
+          {% if l.printable %}
+            <span class="badge badge-ok">可打印</span>
+          {% else %}
+            <span class="badge badge-block">有 {{ l.blocker_count }} 个问题</span>
+          {% endif %}
+          <a class="btn btn-small" href="{{ url_for('main.lesson_page', text_id=l.id) }}">打开</a>
+          <a class="btn btn-small btn-primary" href="{{ url_for('main.print_page', text_id=l.id) }}" target="_blank" rel="noopener">打印</a>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty">
+      <p>还没有课文。可以先点右上角「载入示例课」体验，或在左侧新建一节。</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card howto">
+  <h2>工作规则</h2>
+  <ol class="rules">
+    <li><strong>完整覆盖：</strong>每一段连续汉字都必须能用词表中的词切完；接不全的片段会被标红。</li>
+    <li><strong>全读法一致：</strong>枚举（用动态规划等价计算）所有切词 × 读音组的完整读法；某字位出现多个拼音就标出分歧字位。</li>
+    <li><strong>人工指定：</strong>在课文中点选片段，指定用哪个词、哪组读音；分析只保留符合全部指定的读法。</li>
+    <li><strong>删除保留：</strong>词或读音从词表删除后，原指定锚点和快照保留，提示重选或取消；问题未清零前整篇打印暂停。</li>
+    <li><strong>打印：</strong>全部字位拼音唯一时，打印页生成 A4 逐字拼音版式（拼音在汉字上方），可直接打印或另存 PDF。</li>
+  </ol>
+</section>
+{% endblock %}

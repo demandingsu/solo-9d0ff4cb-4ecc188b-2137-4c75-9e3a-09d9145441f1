@@ -1,0 +1,21 @@
+services:
+  pinyin-class:
+    build: .
+    image: pinyin-class:latest
+    container_name: pinyin-class
+    ports:
+      - "8000:8000"
+    environment:
+      # SQLite 数据库放在挂载卷中，容器重建不丢课文/词表/指定
+      DATABASE_PATH: /app/data/app.db
+      SECRET_KEY: ${SECRET_KEY:-dev-please-change-this-secret}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3); sys.exit(0 if r.status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 6s
+      retries: 5

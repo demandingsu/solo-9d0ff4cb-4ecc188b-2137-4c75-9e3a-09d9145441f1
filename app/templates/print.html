@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>打印 · {{ text.title }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body class="print-body">
+  <div class="print-toolbar no-print">
+    <a class="btn btn-ghost" href="{{ url_for('main.lesson_page', text_id=text.id) }}">← 返回工作台</a>
+    {% if analysis.printable %}
+      <span class="badge badge-ok">拼音已全部一致</span>
+      <button type="button" class="btn btn-primary" onclick="window.print()">打印 / 另存为 PDF</button>
+    {% else %}
+      <span class="badge badge-block">打印已暂停</span>
+    {% endif %}
+  </div>
+
+  {% if analysis.printable %}
+  <article class="print-sheet" aria-label="逐字拼音课文">
+    <header class="print-title">
+      <h1>{{ text.title }}</h1>
+      <p class="print-sub">逐字拼音课文</p>
+    </header>
+    <div class="print-text">{% for t in tokens %}{%- if t.kind == 'text' -%}<span class="p-raw">{{ t.ch }}</span>{%- else -%}<span class="p-han"><span class="p-py">{{ t.info.pinyin or '' }}</span><span class="p-hz">{{ t.ch }}</span></span>{%- endif -%}{% endfor %}</div>
+    <footer class="print-foot">由「识字拼音课文」生成 · 所有完整切词读法的逐字拼音一致</footer>
+  </article>
+  {% else %}
+  <section class="print-blocked">
+    <h1>无法打印：还有问题未解决</h1>
+    <p class="blocked-lead">
+      按要求，存在覆盖缺口、读音分歧或失效人工指定时，<strong>整篇打印暂停</strong>，
+      不会生成拼音练习页。请回到工作台处理以下 {{ analysis.blockers|length }} 个问题：
+    </p>
+    <ul class="blocker-list">
+      {% for b in analysis.blockers %}
+      <li class="blocker blocker-{{ b.type }}{% if b.kind %} blocker-{{ b.kind }}{% endif %}">
+        <span class="blocker-icon">
+          {% if b.type == 'conflict' %}读音分歧{% elif b.kind in ('word_deleted','reading_deleted','anchor_changed','overlap') %}失效指定{% else %}覆盖缺口{% endif %}
+        </span>
+        <span class="blocker-msg">{{ b.message }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <p>
+      <a class="btn btn-primary" href="{{ url_for('main.lesson_page', text_id=text.id) }}">返回工作台处理</a>
+    </p>
+  </section>
+  {% endif %}
+</body>
+</html>
